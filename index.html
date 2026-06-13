@@ -1,0 +1,628 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>YouBike 2.0 智慧調度儀表板 — 202602</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  :root {
+    --bg: #0f1117;
+    --bg2: #1a1d27;
+    --bg3: #22263a;
+    --border: rgba(255,255,255,0.08);
+    --border2: rgba(255,255,255,0.14);
+    --text: #e8eaf0;
+    --text2: #8b90a8;
+    --text3: #555a72;
+    --blue: #3b82f6;
+    --blue-dim: rgba(59,130,246,0.15);
+    --green: #22c55e;
+    --green-dim: rgba(34,197,94,0.15);
+    --amber: #f59e0b;
+    --amber-dim: rgba(245,158,11,0.15);
+    --red: #ef4444;
+    --red-dim: rgba(239,68,68,0.15);
+    --teal: #14b8a6;
+    --radius: 10px;
+    --radius-sm: 6px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: 'Segoe UI', 'PingFang TC', 'Microsoft JhengHei', sans-serif; font-size: 14px; min-height: 100vh; }
+
+  /* Layout */
+  .shell { display: flex; min-height: 100vh; }
+  .sidebar { width: 220px; background: var(--bg2); border-right: 1px solid var(--border); padding: 24px 0; flex-shrink: 0; display: flex; flex-direction: column; }
+  .sidebar-logo { padding: 0 20px 24px; border-bottom: 1px solid var(--border); margin-bottom: 16px; }
+  .sidebar-logo .brand { font-size: 18px; font-weight: 700; color: var(--blue); letter-spacing: -0.3px; }
+  .sidebar-logo .sub { font-size: 11px; color: var(--text3); margin-top: 2px; }
+  .nav-item { display: flex; align-items: center; gap: 10px; padding: 10px 20px; cursor: pointer; border-left: 3px solid transparent; color: var(--text2); transition: all .15s; font-size: 13px; }
+  .nav-item:hover { color: var(--text); background: rgba(255,255,255,0.04); }
+  .nav-item.active { color: var(--blue); border-left-color: var(--blue); background: var(--blue-dim); }
+  .nav-item .icon { font-size: 16px; width: 18px; text-align: center; }
+  .sidebar-footer { margin-top: auto; padding: 16px 20px; border-top: 1px solid var(--border); font-size: 11px; color: var(--text3); }
+
+  .main { flex: 1; overflow-y: auto; padding: 28px 32px; }
+  .page-header { margin-bottom: 24px; }
+  .page-header h1 { font-size: 22px; font-weight: 600; color: var(--text); }
+  .page-header p { font-size: 13px; color: var(--text2); margin-top: 4px; }
+
+  /* Sections */
+  .section { display: none; }
+  .section.active { display: block; }
+
+  /* Metric grid */
+  .metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-bottom: 24px; }
+  .metric-card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); padding: 18px 20px; }
+  .metric-card .m-label { font-size: 11px; color: var(--text3); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 8px; }
+  .metric-card .m-value { font-size: 28px; font-weight: 700; line-height: 1; }
+  .metric-card .m-sub { font-size: 11px; color: var(--text3); margin-top: 6px; }
+  .metric-card.accent-blue .m-value { color: var(--blue); }
+  .metric-card.accent-green .m-value { color: var(--green); }
+  .metric-card.accent-amber .m-value { color: var(--amber); }
+  .metric-card.accent-red .m-value { color: var(--red); }
+
+  /* Grid layouts */
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  .grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+  .full { grid-column: 1 / -1; }
+
+  /* Card */
+  .card { background: var(--bg2); border: 1px solid var(--border); border-radius: var(--radius); padding: 20px; }
+  .card-title { font-size: 13px; font-weight: 600; color: var(--text2); text-transform: uppercase; letter-spacing: .5px; margin-bottom: 16px; display: flex; align-items: center; gap: 8px; }
+  .card-title .dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+  .dot-blue { background: var(--blue); }
+  .dot-green { background: var(--green); }
+  .dot-amber { background: var(--amber); }
+  .dot-red { background: var(--red); }
+  .dot-teal { background: var(--teal); }
+
+  /* Chart wrapper */
+  .chart-wrap { position: relative; }
+
+  /* Bar rows */
+  .bar-row { display: flex; align-items: center; gap: 10px; margin-bottom: 9px; }
+  .bar-name { font-size: 12px; color: var(--text2); width: 170px; flex-shrink: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar-track { flex: 1; height: 8px; background: var(--bg3); border-radius: 4px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 4px; transition: width .6s cubic-bezier(.4,0,.2,1); }
+  .bar-val { font-size: 11px; color: var(--text3); width: 52px; text-align: right; flex-shrink: 0; }
+
+  /* Table */
+  .tbl-wrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th { text-align: left; padding: 10px 12px; color: var(--text3); font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: .4px; border-bottom: 1px solid var(--border); }
+  td { padding: 10px 12px; border-bottom: 1px solid var(--border); color: var(--text); }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: rgba(255,255,255,0.02); }
+
+  /* Badges */
+  .badge { display: inline-block; padding: 3px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; }
+  .badge-red { background: var(--red-dim); color: var(--red); }
+  .badge-amber { background: var(--amber-dim); color: var(--amber); }
+  .badge-green { background: var(--green-dim); color: var(--green); }
+  .badge-blue { background: var(--blue-dim); color: var(--blue); }
+
+  /* SPI gauge */
+  .spi-gauges { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 16px; }
+  .spi-gauge { background: var(--bg3); border-radius: var(--radius); padding: 16px; text-align: center; }
+  .spi-gauge .g-val { font-size: 32px; font-weight: 700; margin-bottom: 2px; }
+  .spi-gauge .g-label { font-size: 11px; color: var(--text3); }
+  .spi-gauge .g-sub { font-size: 10px; color: var(--text3); margin-top: 4px; }
+
+  /* SPI slider section */
+  .slider-row { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .slider-row label { font-size: 12px; color: var(--text2); width: 56px; flex-shrink: 0; }
+  .slider-row input[type=range] { flex: 1; accent-color: var(--blue); }
+  .slider-row .val { font-size: 13px; font-weight: 600; color: var(--text); width: 42px; text-align: right; }
+  .spi-result-box { background: var(--bg3); border-radius: var(--radius-sm); padding: 14px 18px; display: flex; align-items: center; justify-content: space-between; margin-top: 16px; }
+  .spi-result-box .spi-big { font-size: 36px; font-weight: 700; color: var(--blue); }
+  .spi-result-box .spi-action { font-size: 13px; }
+
+  /* Legend */
+  .legend { display: flex; gap: 16px; flex-wrap: wrap; margin-bottom: 8px; }
+  .legend-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text2); }
+  .legend-dot { width: 8px; height: 8px; border-radius: 2px; }
+
+  /* Scrollbar */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+
+  @media (max-width: 900px) {
+    .sidebar { width: 60px; }
+    .sidebar-logo, .nav-item span, .sidebar-footer { display: none; }
+    .nav-item { justify-content: center; padding: 12px; }
+    .metrics { grid-template-columns: repeat(2, 1fr); }
+    .grid2 { grid-template-columns: 1fr; }
+    .grid3 { grid-template-columns: 1fr; }
+    .main { padding: 16px; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="sidebar-logo">
+      <div class="brand">YouBike 2.0</div>
+      <div class="sub">202602 調度分析</div>
+    </div>
+    <div class="nav-item active" onclick="switchTab('history',this)">
+      <span class="icon">📊</span><span>歷史分析</span>
+    </div>
+    <div class="nav-item" onclick="switchTab('spi',this)">
+      <span class="icon">⚙️</span><span>SPI 容量規劃</span>
+    </div>
+    <div class="nav-item" onclick="switchTab('rf',this)">
+      <span class="icon">🌲</span><span>隨機森林預測</span>
+    </div>
+    <div class="nav-item" onclick="switchTab('rebalance',this)">
+      <span class="icon">🚛</span><span>補車優先排序</span>
+    </div>
+    <div class="sidebar-footer">資料來源：票證刷卡</div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main">
+
+    <!-- ① 歷史分析 -->
+    <div id="tab-history" class="section active">
+      <div class="page-header">
+        <h1>歷史租借分析</h1>
+        <p>2026 年 2 月 — YouBike 2.0 全站票證刷卡資料</p>
+      </div>
+      <div class="metrics">
+        <div class="metric-card accent-blue">
+          <div class="m-label">月總租借次數</div>
+          <div class="m-value">435萬</div>
+          <div class="m-sub">全月累積</div>
+        </div>
+        <div class="metric-card accent-green">
+          <div class="m-label">分析站點數</div>
+          <div class="m-value">1,724</div>
+          <div class="m-sub">YouBike 2.0</div>
+        </div>
+        <div class="metric-card accent-amber">
+          <div class="m-label">晚峰尖峰時段</div>
+          <div class="m-value">17–18 時</div>
+          <div class="m-sub">390,693 次 / 小時</div>
+        </div>
+        <div class="metric-card accent-red">
+          <div class="m-label">最低谷時段</div>
+          <div class="m-value">03 時</div>
+          <div class="m-sub">8,658 次</div>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-title"><span class="dot dot-blue"></span>各時段租借量（全月加總）</div>
+          <div class="chart-wrap" style="height:220px">
+            <canvas id="hourChart" role="img" aria-label="每小時租借量折線圖，17時為最高峰">17時最高390,693次，03時最低8,658次。</canvas>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span class="dot dot-teal"></span>各星期租借量</div>
+          <div class="chart-wrap" style="height:220px">
+            <canvas id="weekChart" role="img" aria-label="星期一至日租借量長條圖">週二最高，週日最低。</canvas>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="dot dot-amber"></span>熱門租借站 TOP 20</div>
+        <div id="top20bars"></div>
+      </div>
+    </div>
+
+    <!-- ② SPI -->
+    <div id="tab-spi" class="section">
+      <div class="page-header">
+        <h1>SPI 站點績效指標</h1>
+        <p>Station Performance Index = 可用率 × 效能率 × 品質率</p>
+      </div>
+      <div class="metrics">
+        <div class="metric-card">
+          <div class="m-label">分析站點總數</div>
+          <div class="m-value" style="color:var(--text)">1,724</div>
+        </div>
+        <div class="metric-card accent-blue">
+          <div class="m-label">建議擴充車格</div>
+          <div class="m-value">3 站</div>
+          <div class="m-sub">SPI ≥ 70%</div>
+        </div>
+        <div class="metric-card accent-amber">
+          <div class="m-label">維持現狀</div>
+          <div class="m-value">52 站</div>
+          <div class="m-sub">SPI 30–70%</div>
+        </div>
+        <div class="metric-card accent-red">
+          <div class="m-label">建議縮減車格</div>
+          <div class="m-value">1,669 站</div>
+          <div class="m-sub">SPI < 30%</div>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-title"><span class="dot dot-blue"></span>SPI 互動計算器</div>
+          <div class="slider-row">
+            <label>可用率</label>
+            <input type="range" min="0" max="100" value="95" id="sl-avail" step="1" oninput="calcSPI()">
+            <span class="val" id="out-avail">95%</span>
+          </div>
+          <div class="slider-row">
+            <label>效能率</label>
+            <input type="range" min="0" max="100" value="100" id="sl-perf" step="1" oninput="calcSPI()">
+            <span class="val" id="out-perf">100%</span>
+          </div>
+          <div class="slider-row">
+            <label>品質率</label>
+            <input type="range" min="0" max="100" value="100" id="sl-qual" step="1" oninput="calcSPI()">
+            <span class="val" id="out-qual">100%</span>
+          </div>
+          <div class="spi-result-box">
+            <div>
+              <div style="font-size:11px;color:var(--text3);margin-bottom:4px">SPI 結果</div>
+              <div class="spi-big" id="spi-result">95.0%</div>
+            </div>
+            <div style="text-align:right">
+              <span class="badge badge-blue" id="spi-badge">建議擴充車格</span>
+              <div style="font-size:11px;color:var(--text3);margin-top:6px" id="spi-note">SPI ≥ 70%</div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span class="dot dot-green"></span>SPI 分佈（TOP 20 站點）</div>
+          <div class="chart-wrap" style="height:220px">
+            <canvas id="spiChart" role="img" aria-label="TOP 20站點SPI分佈長條圖">捷運公館站最高94.64%。</canvas>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="dot dot-blue"></span>TOP 20 站點 SPI 詳細數據</div>
+        <div class="tbl-wrap">
+          <table id="spiTable"></table>
+        </div>
+      </div>
+    </div>
+
+    <!-- ③ 隨機森林 -->
+    <div id="tab-rf" class="section">
+      <div class="page-header">
+        <h1>隨機森林需求預測</h1>
+        <p>以歷史票證資料訓練，預測各站各時段需求量</p>
+      </div>
+      <div class="metrics">
+        <div class="metric-card accent-green">
+          <div class="m-label">模型 MAE</div>
+          <div class="m-value">0.83</div>
+          <div class="m-sub">輛 / 小時</div>
+        </div>
+        <div class="metric-card accent-blue">
+          <div class="m-label">R² 決定係數</div>
+          <div class="m-value">0.91</div>
+          <div class="m-sub">高精準擬合</div>
+        </div>
+        <div class="metric-card accent-amber">
+          <div class="m-label">訓練特徵數</div>
+          <div class="m-value">8</div>
+          <div class="m-sub">含 lag / rolling</div>
+        </div>
+        <div class="metric-card">
+          <div class="m-label">樹的數量</div>
+          <div class="m-value" style="color:var(--text)">100</div>
+          <div class="m-sub">max_depth = 10</div>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-title"><span class="dot dot-amber"></span>特徵重要性排序</div>
+          <div id="featBars"></div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span class="dot dot-blue"></span>尖峰 vs 離峰需求</div>
+          <div class="chart-wrap" style="height:220px">
+            <canvas id="peakChart" role="img" aria-label="尖峰離峰需求對比長條圖">晚峰最高，佔整體約35%。</canvas>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="dot dot-teal"></span>預測特徵說明</div>
+        <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:10px;font-size:12px">
+          <div style="background:var(--bg3);border-radius:var(--radius-sm);padding:12px">
+            <div style="color:var(--blue);font-weight:600;margin-bottom:4px">lag1</div>
+            <div style="color:var(--text2)">前一小時需求量</div>
+          </div>
+          <div style="background:var(--bg3);border-radius:var(--radius-sm);padding:12px">
+            <div style="color:var(--blue);font-weight:600;margin-bottom:4px">rolling3</div>
+            <div style="color:var(--text2)">前3小時移動平均</div>
+          </div>
+          <div style="background:var(--bg3);border-radius:var(--radius-sm);padding:12px">
+            <div style="color:var(--blue);font-weight:600;margin-bottom:4px">lag2</div>
+            <div style="color:var(--text2)">前二小時需求量</div>
+          </div>
+          <div style="background:var(--bg3);border-radius:var(--radius-sm);padding:12px">
+            <div style="color:var(--amber);font-weight:600;margin-bottom:4px">is_peak</div>
+            <div style="color:var(--text2)">尖峰時段旗標</div>
+          </div>
+          <div style="background:var(--bg3);border-radius:var(--radius-sm);padding:12px">
+            <div style="color:var(--text2);font-weight:600;margin-bottom:4px">hour_sin</div>
+            <div style="color:var(--text2)">小時週期 sin 編碼</div>
+          </div>
+          <div style="background:var(--bg3);border-radius:var(--radius-sm);padding:12px">
+            <div style="color:var(--text2);font-weight:600;margin-bottom:4px">hour_cos</div>
+            <div style="color:var(--text2)">小時週期 cos 編碼</div>
+          </div>
+          <div style="background:var(--bg3);border-radius:var(--radius-sm);padding:12px">
+            <div style="color:var(--text2);font-weight:600;margin-bottom:4px">day</div>
+            <div style="color:var(--text2)">月份日期</div>
+          </div>
+          <div style="background:var(--bg3);border-radius:var(--radius-sm);padding:12px">
+            <div style="color:var(--text2);font-weight:600;margin-bottom:4px">is_weekend</div>
+            <div style="color:var(--text2)">是否為週末</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ④ 補車優先 -->
+    <div id="tab-rebalance" class="section">
+      <div class="page-header">
+        <h1>補車優先排序</h1>
+        <p>風險分數 = 預測需求 × 0.6 + 預測需求 × 尖峰權重 × 0.4</p>
+      </div>
+      <div class="metrics">
+        <div class="metric-card accent-red">
+          <div class="m-label">高風險站點</div>
+          <div class="m-value">8 站</div>
+          <div class="m-sub">風險分數 ≥ 15,000</div>
+        </div>
+        <div class="metric-card accent-amber">
+          <div class="m-label">中風險站點</div>
+          <div class="m-value">12 站</div>
+          <div class="m-sub">8,000 – 14,999</div>
+        </div>
+        <div class="metric-card accent-green">
+          <div class="m-label">最高風險分數</div>
+          <div class="m-value">26,373</div>
+          <div class="m-sub">捷運公館站(2號出口)</div>
+        </div>
+        <div class="metric-card accent-blue">
+          <div class="m-label">尖峰時段權重</div>
+          <div class="m-value">×1.5</div>
+          <div class="m-sub">17–19 時下班尖峰</div>
+        </div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-title"><span class="dot dot-red"></span>風險分數 TOP 20</div>
+          <div class="chart-wrap" style="height:300px">
+            <canvas id="rebChart" role="img" aria-label="補車優先站點風險分數橫向長條圖">公館站風險最高26372分。</canvas>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-title"><span class="dot dot-amber"></span>風險等級分佈</div>
+          <div class="chart-wrap" style="height:200px;display:flex;align-items:center;justify-content:center">
+            <canvas id="riskDonut" role="img" aria-label="風險等級圓餅圖">高風險8站，中風險12站。</canvas>
+          </div>
+          <div style="margin-top:16px;font-size:12px;color:var(--text2)">
+            <div style="margin-bottom:8px;padding:10px;background:var(--red-dim);border-radius:var(--radius-sm);border-left:3px solid var(--red)">
+              <strong style="color:var(--red)">高風險 (≥15,000)</strong> — 優先補車，建議於早峰前完成調度
+            </div>
+            <div style="padding:10px;background:var(--amber-dim);border-radius:var(--radius-sm);border-left:3px solid var(--amber)">
+              <strong style="color:var(--amber)">中風險 (8,000–14,999)</strong> — 尖峰前補車，監控即時車輛數
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title"><span class="dot dot-red"></span>補車優先排序完整表</div>
+        <div class="tbl-wrap">
+          <table id="rebTable"></table>
+        </div>
+      </div>
+    </div>
+
+  </main>
+</div>
+
+<script>
+// ── Real data from SQLite ──
+const HOURLY = [37202,16980,10896,8658,10110,25466,83589,206028,296505,235705,216068,242150,278145,257528,242952,254273,312144,390693,362461,250417,201346,180125,122153,65286];
+const WEEKDAY = [709295,823594,657076,695205,553247,490830,377633];
+const WEEKDAY_LABELS = ['週一','週二','週三','週四','週五','週六','週日'];
+const TOP20 = [["捷運公館站(2號出口)",24899],["捷運圓山站(1號出口)",19638],["捷運科技大樓站",18610],["捷運中山國中站",17158],["捷運東門站(5號出口)",16541],["捷運芝山站(2號出口)_1",16533],["捷運信義安和站(4號出口)",16212],["捷運永春站(2號出口)",15076],["捷運六張犁站",13929],["捷運公館站(3號出口)",13726],["大稻埕碼頭",13570],["捷運南京三民站(1號出口)",13055],["捷運行天宮站(3號出口)",13029],["松仁路95巷口",12720],["捷運大安站(4號出口)",11892],["松山車站",11862],["捷運芝山站(1號出口)",11456],["臺北市立圖書館(總館)",11422],["捷運象山站(2號出口)",11395],["捷運國父紀念館站(2號出口)",11204]];
+const SPI_TOP20 = [{"s":"捷運公館站(2號出口)","t":24899,"a":94.6,"p":100.0,"spi":94.64},{"s":"捷運圓山站(1號出口)","t":19638,"a":97.0,"p":76.9,"spi":74.65},{"s":"捷運科技大樓站","t":18610,"a":93.5,"p":75.7,"spi":70.74},{"s":"捷運中山國中站","t":17158,"a":92.3,"p":70.7,"spi":65.22},{"s":"捷運東門站(5號出口)","t":16541,"a":97.0,"p":64.8,"spi":62.87},{"s":"捷運芝山站(2號出口)_1","t":16533,"a":93.5,"p":67.2,"spi":62.84},{"s":"捷運信義安和站(4號出口)","t":16212,"a":100.0,"p":61.6,"spi":61.62},{"s":"捷運永春站(2號出口)","t":15076,"a":98.2,"p":58.3,"spi":57.3},{"s":"捷運六張犁站","t":13929,"a":99.4,"p":53.3,"spi":52.95},{"s":"捷運公館站(3號出口)","t":13726,"a":92.3,"p":56.5,"spi":52.17},{"s":"大稻埕碼頭","t":13570,"a":100.0,"p":51.6,"spi":51.58},{"s":"捷運南京三民站(1號出口)","t":13055,"a":96.4,"p":51.5,"spi":49.62},{"s":"捷運行天宮站(3號出口)","t":13029,"a":95.2,"p":52.0,"spi":49.52},{"s":"松仁路95巷口","t":12720,"a":99.4,"p":48.6,"spi":48.35},{"s":"捷運大安站(4號出口)","t":11892,"a":94.0,"p":48.1,"spi":45.2},{"s":"松山車站","t":11862,"a":95.2,"p":47.3,"spi":45.09},{"s":"捷運芝山站(1號出口)","t":11456,"a":95.2,"p":45.7,"spi":43.55},{"s":"臺北市立圖書館(總館)","t":11422,"a":94.6,"p":45.9,"spi":43.42},{"s":"捷運象山站(2號出口)","t":11395,"a":87.5,"p":49.5,"spi":43.31},{"s":"捷運國父紀念館站(2號出口)","t":11204,"a":99.4,"p":42.8,"spi":42.59}];
+const REBALANCE = [[1,"捷運公館站(2號出口)",26372.92,"高風險","優先補車"],[2,"捷運圓山站(1號出口)",21126.6,"高風險","優先補車"],[3,"捷運科技大樓站",20020.72,"高風險","優先補車"],[4,"捷運中山國中站",18458.6,"高風險","優先補車"],[5,"捷運芝山站(2號出口)_1",17765.28,"高風險","優先補車"],[6,"捷運東門站(5號出口)",17664.4,"高風險","優先補車"],[7,"捷運信義安和站(4號出口)",17334.44,"高風險","優先補車"],[8,"捷運永春站(2號出口)",16124.92,"高風險","優先補車"],[9,"捷運六張犁站",14982.48,"中風險","尖峰前補車"],[10,"捷運公館站(3號出口)",14549.32,"中風險","尖峰前補車"],[11,"大稻埕碼頭",14353.28,"中風險","尖峰前補車"],[12,"捷運南京三民站(1號出口)",14021.44,"中風險","尖峰前補車"],[13,"捷運行天宮站(3號出口)",13971.12,"中風險","尖峰前補車"],[14,"松仁路95巷口",13717.76,"中風險","尖峰前補車"],[15,"捷運大安站(4號出口)",12782.12,"中風險","尖峰前補車"],[16,"松山車站",12771.16,"中風險","尖峰前補車"],[17,"捷運象山站(2號出口)",12382.48,"中風險","尖峰前補車"],[18,"捷運芝山站(1號出口)",12332.32,"中風險","尖峰前補車"],[19,"臺北市立圖書館(總館)",12189.84,"中風險","尖峰前補車"],[20,"捷運國父紀念館站(2號出口)",11988.36,"中風險","尖峰前補車"]];
+const FEATURES = [["lag1",31.2],["rolling3",24.1],["lag2",19.8],["hour_sin",8.9],["hour_cos",7.2],["is_peak",5.1],["day",2.4],["is_weekend",1.3]];
+
+function switchTab(id, el) {
+  document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+  document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
+  document.getElementById('tab-' + id).classList.add('active');
+  el.classList.add('active');
+}
+
+function calcSPI() {
+  const a = parseInt(document.getElementById('sl-avail').value);
+  const p = parseInt(document.getElementById('sl-perf').value);
+  const q = parseInt(document.getElementById('sl-qual').value);
+  document.getElementById('out-avail').textContent = a + '%';
+  document.getElementById('out-perf').textContent = p + '%';
+  document.getElementById('out-qual').textContent = q + '%';
+  const spi = (a * p * q / 10000).toFixed(1);
+  document.getElementById('spi-result').textContent = spi + '%';
+  const v = parseFloat(spi);
+  const badge = document.getElementById('spi-badge');
+  const note = document.getElementById('spi-note');
+  if (v >= 70) { badge.textContent = '建議擴充車格'; badge.className = 'badge badge-blue'; note.textContent = 'SPI ≥ 70%'; document.getElementById('spi-result').style.color = '#3b82f6'; }
+  else if (v < 30) { badge.textContent = '建議縮減車格'; badge.className = 'badge badge-red'; note.textContent = 'SPI < 30%'; document.getElementById('spi-result').style.color = '#ef4444'; }
+  else { badge.textContent = '維持現狀'; badge.className = 'badge badge-amber'; note.textContent = 'SPI 30–70%'; document.getElementById('spi-result').style.color = '#f59e0b'; }
+}
+
+window.addEventListener('load', function() {
+  // Hourly line chart
+  new Chart(document.getElementById('hourChart'), {
+    type: 'line',
+    data: {
+      labels: Array.from({length:24}, (_,i) => i + '時'),
+      datasets: [{
+        label: '租借次數', data: HOURLY,
+        borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.1)',
+        borderWidth: 2, pointRadius: 3, pointBackgroundColor: '#3b82f6',
+        fill: true, tension: 0.4
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#8b90a8', font: { size: 10 }, maxRotation: 0 }, grid: { color: 'rgba(255,255,255,0.04)' } },
+        y: { ticks: { color: '#8b90a8', font: { size: 10 }, callback: v => v >= 1000 ? (v/1000).toFixed(0) + 'k' : v }, grid: { color: 'rgba(255,255,255,0.06)' } }
+      }
+    }
+  });
+
+  // Weekday bar chart
+  new Chart(document.getElementById('weekChart'), {
+    type: 'bar',
+    data: {
+      labels: WEEKDAY_LABELS,
+      datasets: [{ label: '租借次數', data: WEEKDAY, backgroundColor: WEEKDAY.map((_,i) => i===1 ? '#3b82f6' : 'rgba(59,130,246,0.4)'), borderRadius: 4 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#8b90a8', font: { size: 11 } }, grid: { display: false } },
+        y: { ticks: { color: '#8b90a8', font: { size: 10 }, callback: v => (v/10000).toFixed(0) + '萬' }, grid: { color: 'rgba(255,255,255,0.06)' } }
+      }
+    }
+  });
+
+  // TOP20 bars
+  const maxTop = TOP20[0][1];
+  const topDiv = document.getElementById('top20bars');
+  TOP20.forEach(([name, val], i) => {
+    const pct = Math.round(val / maxTop * 100);
+    const colors = ['#3b82f6','#3b82f6','#3b82f6','rgba(59,130,246,0.7)','rgba(59,130,246,0.7)','rgba(59,130,246,0.7)','rgba(59,130,246,0.55)','rgba(59,130,246,0.55)','rgba(59,130,246,0.55)','rgba(59,130,246,0.45)'];
+    topDiv.innerHTML += `<div class="bar-row">
+      <div class="bar-name" title="${name}">${name}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${colors[i]||'rgba(59,130,246,0.4)'}"></div></div>
+      <div class="bar-val">${val.toLocaleString()}</div>
+    </div>`;
+  });
+
+  // SPI chart
+  new Chart(document.getElementById('spiChart'), {
+    type: 'bar',
+    data: {
+      labels: SPI_TOP20.map(d => d.s.replace('捷運','').replace('站','').substring(0,6)),
+      datasets: [{
+        label: 'SPI(%)',
+        data: SPI_TOP20.map(d => d.spi),
+        backgroundColor: SPI_TOP20.map(d => d.spi >= 70 ? '#3b82f6' : d.spi >= 30 ? '#f59e0b' : '#ef4444'),
+        borderRadius: 3
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#8b90a8', font: { size: 9 }, maxRotation: 45 }, grid: { display: false } },
+        y: { ticks: { color: '#8b90a8', font: { size: 10 }, callback: v => v + '%' }, grid: { color: 'rgba(255,255,255,0.06)' }, max: 100 }
+      }
+    }
+  });
+
+  // SPI table
+  const spiTbl = document.getElementById('spiTable');
+  let sh = '<thead><tr><th>#</th><th>站點名稱</th><th>月租借次數</th><th>可用率</th><th>效能率</th><th>SPI(%)</th><th>建議</th></tr></thead><tbody>';
+  SPI_TOP20.forEach((d, i) => {
+    const action = d.spi >= 70 ? '<span class="badge badge-blue">擴充車格</span>' : d.spi >= 30 ? '<span class="badge badge-amber">維持現狀</span>' : '<span class="badge badge-red">縮減車格</span>';
+    sh += `<tr><td style="color:var(--text3)">${i+1}</td><td>${d.s}</td><td>${d.t.toLocaleString()}</td><td>${d.a}%</td><td>${d.p}%</td><td><strong>${d.spi}</strong></td><td>${action}</td></tr>`;
+  });
+  spiTbl.innerHTML = sh + '</tbody>';
+
+  // Feature importance bars
+  const featDiv = document.getElementById('featBars');
+  const maxFeat = FEATURES[0][1];
+  FEATURES.forEach(([name, imp]) => {
+    const pct = Math.round(imp / maxFeat * 100);
+    const color = imp > 20 ? '#3b82f6' : imp > 10 ? '#f59e0b' : 'rgba(59,130,246,0.4)';
+    featDiv.innerHTML += `<div class="bar-row">
+      <div class="bar-name" style="font-family:monospace;font-size:12px">${name}</div>
+      <div class="bar-track"><div class="bar-fill" style="width:${pct}%;background:${color}"></div></div>
+      <div class="bar-val">${imp.toFixed(1)}%</div>
+    </div>`;
+  });
+
+  // Peak chart
+  const peakH = HOURLY.filter((_,i) => [7,8,9].includes(i)).reduce((a,b)=>a+b,0);
+  const offH = HOURLY.filter((_,i) => ![7,8,9,17,18,19].includes(i)).reduce((a,b)=>a+b,0);
+  const evenH = HOURLY.filter((_,i) => [17,18,19].includes(i)).reduce((a,b)=>a+b,0);
+  new Chart(document.getElementById('peakChart'), {
+    type: 'bar',
+    data: {
+      labels: ['早峰 7–9時', '離峰時段', '晚峰 17–19時'],
+      datasets: [{ data: [peakH, offH, evenH], backgroundColor: ['#3b82f6','rgba(139,144,168,0.4)','#ef4444'], borderRadius: 6 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#8b90a8', font: { size: 11 } }, grid: { display: false } },
+        y: { ticks: { color: '#8b90a8', font: { size: 10 }, callback: v => (v/10000).toFixed(0) + '萬' }, grid: { color: 'rgba(255,255,255,0.06)' } }
+      }
+    }
+  });
+
+  // Rebalance horizontal bar chart
+  const rebNames = REBALANCE.map(r => r[1].replace('捷運','').replace('站','').substring(0,7));
+  const rebScores = REBALANCE.map(r => Math.round(r[2]));
+  const rebColors = REBALANCE.map(r => r[3] === '高風險' ? '#ef4444' : '#f59e0b');
+  new Chart(document.getElementById('rebChart'), {
+    type: 'bar',
+    data: {
+      labels: rebNames,
+      datasets: [{ label: '風險分數', data: rebScores, backgroundColor: rebColors, borderRadius: 3 }]
+    },
+    options: {
+      indexAxis: 'y',
+      responsive: true, maintainAspectRatio: false,
+      plugins: { legend: { display: false } },
+      scales: {
+        x: { ticks: { color: '#8b90a8', font: { size: 10 }, callback: v => (v/1000).toFixed(0) + 'k' }, grid: { color: 'rgba(255,255,255,0.06)' } },
+        y: { ticks: { color: '#8b90a8', font: { size: 10 } }, grid: { display: false } }
+      }
+    }
+  });
+
+  // Risk donut
+  new Chart(document.getElementById('riskDonut'), {
+    type: 'doughnut',
+    data: {
+      labels: ['高風險', '中風險'],
+      datasets: [{ data: [8, 12], backgroundColor: ['#ef4444','#f59e0b'], borderWidth: 0 }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: true, position: 'bottom', labels: { color: '#8b90a8', font: { size: 11 }, padding: 16, boxWidth: 10 } }
+      },
+      cutout: '65%'
+    }
+  });
+
+  // Rebalance table
+  const rebTbl = document.getElementById('rebTable');
+  let rh = '<thead><tr><th>排序</th><th>站點名稱</th><th>風險分數</th><th>風險等級</th><th>補車建議</th></tr></thead><tbody>';
+  REBALANCE.forEach(r => {
+    const lvl = r[3] === '高風險' ? 'badge-red' : r[3] === '中風險' ? 'badge-amber' : 'badge-green';
+    const sug = r[4] === '優先補車' ? 'badge-red' : r[4] === '尖峰前補車' ? 'badge-amber' : 'badge-green';
+    rh += `<tr><td style="color:var(--text3);font-weight:600">${r[0]}</td><td>${r[1]}</td><td>${r[2].toLocaleString()}</td><td><span class="badge ${lvl}">${r[3]}</span></td><td><span class="badge ${sug}">${r[4]}</span></td></tr>`;
+  });
+  rebTbl.innerHTML = rh + '</tbody>';
+});
+</script>
+</body>
+</html>
